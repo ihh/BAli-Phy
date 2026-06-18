@@ -24,6 +24,7 @@
 #include <algorithm>                                // for copy, max, fill
 #include <boost/smart_ptr/intrusive_ptr.hpp>        // for intrusive_ptr
 #include <iostream>                                 // for operator<<, ostream
+#include <fstream>                                  // EvolMoves fork: per-move-stats dump
 #include <iterator>                                 // for valarray
 #include <memory>                                   // for allocator_traits<...
 #include <utility>                                  // for pair
@@ -74,8 +75,41 @@ namespace MCMC
     }
 
 
+    // ---- EvolMoves fork instrumentation (github.com/ihh/BAli-Phy) -------------
+    // bali-phy's modern builtin move wrappers each construct a LOCAL MoveStats,
+    // run the move, and DISCARD it — so per-move acceptance is computed and thrown
+    // away.  To turn bali-phy into a move-level bar for EvolMoves we tee every
+    // move's Result into a process-global accumulator and dump it (per-move
+    // accept-rate + trial count) to the file named by $BALIPHY_MOVE_STATS.  The
+    // dump is PERIODIC (not just atexit) so a `timeout`/SIGTERM kill — the usual
+    // way a fixed-wall benchmark ends — still leaves a current file.  No behaviour
+    // change when the env var is unset (still accumulates; the dump is a no-op).
+    MoveStats& total_movestats() { static MoveStats S; return S; }
+
+    void dump_total_movestats() {
+	const char* path = std::getenv("BALIPHY_MOVE_STATS");
+	if (not path) return;
+	std::ofstream f(path);
+	if (not f) return;
+	f << "# bali-phy per-move statistics (ihh/BAli-Phy fork instrumentation)\n";
+	f << "# move\tstat\taccept_rate\ttrials\n";
+	for (const auto& [name, R] : total_movestats())
+	    for (int i = 0; i < R.size(); i++)
+		f << name << '\t' << 'X' << i << '\t'
+		  << (R.counts[i] ? R.totals[i] / R.counts[i] : 0.0) << '\t'
+		  << R.counts[i] << '\n';
+    }
+
     void MoveStats::inc(const std::string& name,const Result& R) {
 	(*this)[name].inc(R);
+	// Fork: tee into the global accumulator.  The recursion terminates at one
+	// level — when called on the global itself, `this == &total_movestats()`,
+	// so we skip the tee (and the periodic dump).
+	if (this != &total_movestats()) {
+	    total_movestats().inc(name, R);
+	    static long n_inc = 0;
+	    if (++n_inc % 2000 == 0) dump_total_movestats();
+	}
     }
 
 }
