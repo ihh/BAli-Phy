@@ -18,6 +18,7 @@
 #include "computation/object.H"                     // for intrusive_ptr_rel...
 #include "computation/program.H"                    // for class Program
 #include "link-partitions.H"                        // for shared_items, get...
+#include "mcmc/spr-dump.H"                           // EvolMoves fork: SPR-move dump
 #include "models/TreeInterface.H"                   // for TreeInterface
 #include "models/parameters.H"                      // for Parameters, param...
 #include "models/A-T-prog.H"                        // for gen_atmodel_program
@@ -868,6 +869,11 @@ create_A_and_T_model(const Rules& R, variables_map& args, const std::shared_ptr<
     // 6. -- Load alignments and determine alphabets (for SPECIFIED, UNSPECIFIED, and PARTIALLY SPECIFIED alphabets)
     //       The ONLY thing we use these alignments for is their alphabet.
     vector<alignment> A = read_alignments(filename_ranges, alphabet_names);
+
+    // EvolMoves fork: capture per-leaf input letters (by name) + alphabet so the
+    // SPR-move dump can render real residues.  No-op unless $BALIPHY_SPR_DUMP_DIR set.
+    for (const auto& Ai : A)
+        SPRDump::register_alignment(Ai);
 
     // 7. --- Check that all smodel-linked partitions end up with the same alphabet.
     for(int i=0;i<smodel_names_mapping.n_unique_items();i++)

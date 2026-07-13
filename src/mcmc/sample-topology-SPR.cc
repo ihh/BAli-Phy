@@ -43,6 +43,7 @@
 #include "dp/alignment-sums.H"
 #include "alignment/alignment-constraint.H"
 #include "substitution/likelihood.H"
+#include "mcmc/spr-dump.H"                          // EvolMoves fork: SPR-move dump
 
 using MCMC::MoveStats;
 
@@ -449,6 +450,8 @@ void do_SPR(Parameters& P, int b1,int b2, const vector<int>& nodes0)
 
 MCMC::Result sample_SPR(Parameters& P, int b1, int b2, bool slice = false)
 {
+    SPRDump::note_spr_attempt();   // EvolMoves fork: burn-in accounting
+
     // Defs: ----- Object P stores alignment A0 on tree T1
 
     const int bins = 6;
@@ -499,6 +502,10 @@ MCMC::Result sample_SPR(Parameters& P, int b1, int b2, bool slice = false)
     if (slice)
     {
 	int C = topology_sample_SPR_slice_slide_node(p,b1);
+	// EvolMoves fork: dump the accepted move iff the topology actually changed
+	// (C==1 picks the new tree p[1]).  P still holds the BEFORE state here.
+	if (C == 1 and SPRDump::enabled() and not SPRDump::finished())
+	    SPRDump::accepted_topology_change(P, p[1]);
 	if (C != -1)
 	    P = p[C];
 	return SPR_stats(p[0].t(), p[1].t(), C>0, bins, b1);
@@ -528,6 +535,11 @@ MCMC::Result sample_SPR(Parameters& P, int b1, int b2, bool slice = false)
 #endif
 
 	// 7. Move to the new configuration if chosen.
+
+	// EvolMoves fork: dump the accepted move iff the topology actually changed
+	// (C==1 picks the new tree p[1]).  P still holds the BEFORE state here.
+	if (C == 1 and SPRDump::enabled() and not SPRDump::finished())
+	    SPRDump::accepted_topology_change(P, p[1]);
 
 	if (C != -1)  P = p[C];
 
@@ -1326,9 +1338,14 @@ bool SPR_accept_or_reject_proposed_tree(Parameters& P, vector<Parameters>& p,
     // If the move violates alignment constraints the we can't accept it.
     if (C2 == -1) return false;
 
+    // EvolMoves fork: dump the accepted move iff the topology actually changed
+    // (C2==1 picks the new tree p[1]).  P still holds the BEFORE state here.
+    if (C2 == 1 and SPRDump::enabled() and not SPRDump::finished())
+	SPRDump::accepted_topology_change(P, p[1]);
+
     //---------------------- Update P based on choice ------------------//
     P = p[C2];
-  
+
     return (C2 == 1);
 }
 
@@ -1439,6 +1456,8 @@ void spr_to_index(Parameters& P, spr_info& I, int C, const vector<int>& nodes0)
 
 bool sample_SPR_search_one(Parameters& P,MoveStats& Stats, const tree_edge& subtree_edge, const spr_range& range, bool sum_out_A = false)
 {
+    SPRDump::note_spr_attempt();   // EvolMoves fork: burn-in accounting
+
     const int bins = 6;
 
     if (P.t().degree(subtree_edge.node2) != 3) return false;
